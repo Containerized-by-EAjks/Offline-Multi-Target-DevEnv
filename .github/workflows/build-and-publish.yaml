@@ -106,17 +106,12 @@ jobs:
         with:
           context: .
           file: ./Container-Images/Containerfile
+          platforms: linux/amd64,linux/arm64,linux/riscv64
           tags: ${{ steps.extract-metadata.outputs.tags }}
           labels: ${{ steps.extract-metadata.outputs.labels }}
-          load: true
           push: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Check all architectures
-        run: |
-          docker buildx imagetools inspect \
-            ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
 
       # https://github.com/aquasecurity/trivy-action/tags
       - name: Run Trivy vulnerability scanner
