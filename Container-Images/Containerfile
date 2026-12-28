@@ -14,8 +14,10 @@
 #   You should have received a copy of the GNU General Public License
 #   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-FROM docker.io/library/alpine:latest
+FROM docker.io/library/ubuntu:26.04-slim
 
-RUN apk add --no-cache curl
+RUN apt-get update \
+ && apt-get upgrade --yes \
+ && apt-get autoremove --purge --yes
 
 CMD ["uname", "-m"]
