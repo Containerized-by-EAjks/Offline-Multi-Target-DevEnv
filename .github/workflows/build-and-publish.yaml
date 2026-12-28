@@ -62,13 +62,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes buildah
 
-      - name: Install QEMU for RISC-V
+      # https://github.com/docker/setup-qemu-action/tags
+      - name: Install QEMU emulation
         if: matrix.emulated
-        run: |
-          sudo apt-get install --yes \
-            qemu-user-static \
-            binfmt-support
-          test -f /proc/sys/fs/binfmt_misc/qemu-riscv64
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: ${{ matrix.architecture }}
 
       - name: Verify tools
         run: |
