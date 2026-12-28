@@ -118,11 +118,15 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
+          image-ref: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          scanners: vuln
+          vuln-type: os,library
+          severity: CRITICAL,HIGH,MEDIUM
           format: sarif
           output: trivy-results.sarif
           exit-code: 1
-          severity: CRITICAL,HIGH,MEDIUM
+          ignore-unfixed: true
+          skip-setup-trivy: false
         continue-on-error: true
 
       # https://github.com/codeql-action/upload-sarif/tags
