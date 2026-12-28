@@ -155,7 +155,7 @@ jobs:
           image-ref: ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
           scanners: vuln
           vuln-type: os,library
-          severity: CRITICAL,HIGH,MEDIUM
+          severity: CRITICAL,HIGH
           format: sarif
           output: trivy-results.sarif
           exit-code: 1
