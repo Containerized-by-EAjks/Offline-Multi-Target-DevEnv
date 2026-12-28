@@ -25,6 +25,9 @@ on:
       - main
     tags:
       - v*
+  schedule:
+    - cron: '0 0 * * *'
+      timezone: 'Etc/UTC'
 
 defaults:
   run:
