@@ -36,7 +36,8 @@ defaults:
 
 env:
   IMAGE_REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+# IMAGE_NAME: ${{ github.repository }}
+  IMAGE_NAME: containerized-by-eajks/offline-multi-target-devenv
 
 jobs:
 
