@@ -96,7 +96,7 @@ jobs:
         with:
           context: workflow
           images: |
-            ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}
+            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}
           tags: |
             type=ref,event=branch
             type=ref,prefix=pr-,event=pr
@@ -127,7 +127,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
+          image-ref: ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
           scanners: vuln
           vuln-type: os,library
           severity: CRITICAL,HIGH,MEDIUM
@@ -149,4 +149,4 @@ jobs:
       - name: Sign the published container image (using Cosign)
         if: github.event_name != 'pull_request'
         run: |
-          cosign sign --yes ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
+          cosign sign --yes ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
