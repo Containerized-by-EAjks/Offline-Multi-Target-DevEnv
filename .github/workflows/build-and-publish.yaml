@@ -1,0 +1,100 @@
+#   Offline Multi-Target Development Environment
+#   Copyright (c) 2026 Andrea and Eric DELAGE <Contact@by-EAjks.Com>
+#
+#   This program is free software: you can redistribute it and/or modify
+#   it under the terms of the GNU General Public License as published by
+#   the Free Software Foundation, either version 3 of the License, or
+#   (at your option) any later version.
+#
+#   This program is distributed in the hope that it will be useful,
+#   but WITHOUT ANY WARRANTY; without even the implied warranty of
+#   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#   GNU General Public License for more details.
+#
+#   You should have received a copy of the GNU General Public License
+#   along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+name: Build and publish multi-architecture container images
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+    tags:
+      - ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,2}(-(0|[1-9][0-9]*))?$
+  schedule:
+    - cron: 0 0 * * *
+      timezone: Etc/UTC
+
+env:
+  IMAGE_REGISTRY: ghcr.io
+  IMAGE_NAME: containerized-by-eajks/offline-multi-target-devenv
+
+defaults:
+  run:
+    shell: bash
+    working-directory: .
+
+permissions:
+  contents: write
+  id-token: write
+  packages: write
+  security-events: write
+
+jobs:
+
+  build:
+
+    name: Build ${{ matrix.architecture }}
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+
+      # https://github.com/actions/checkout/tags
+      - name: Checkout Git repository
+        uses: actions/checkout@v7
+
+      - name: Install Buildah
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes buildah
+
+      - name: Install QEMU for RISC-V
+        if: matrix.emulated
+        run: |
+          sudo apt-get install --yes \
+            qemu-user-static \
+            binfmt-support
+          test -f /proc/sys/fs/binfmt_misc/qemu-riscv64
+
+      - name: Verify tools
+        run: |
+          uname -m
+          buildah --version
+
+      - name: Login in to GHCR
+        run: |
+          echo ${{ secrets.GITHUB_TOKEN }} | \
+          sudo buildah login ${{ env.IMAGE_REGISTRY }} \
+            --username ${{ github.actor }} \
+            --password-stdin
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            platform: linux/amd64
+            runner: ubuntu-26.04
+            emulated: false
+          - architecture: arm64
+            platform: linux/arm64
+            runner: ubuntu-26.04-arm
+            emulated: false
+          - architecture: riscv64
+            platform: linux/riscv64
+            runner: ubuntu-26.04
+            emulated: true
