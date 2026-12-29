@@ -53,11 +53,10 @@ jobs:
 
     steps:
 
-      # Validate version tags before building.
       - name: Validate semantic version tag
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          if [[ ! "${{ github.ref_name }}" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,2}(-[0-9]+)?$ ]]; then
+          if [[ ! "${{ github.ref_name }}" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}\-(?:(?:alpha|beta|rc)\.)?(0|[1-9][0-9]*)$ ]]; then
             echo "::error::Invalid release tag: ${{ github.ref_name }}"
             exit 1
           fi
@@ -112,11 +111,12 @@ jobs:
           images: |
             ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}
           tags: |
+            type=ref,event=pr,prefix=pr-
             type=ref,event=branch
-            type=ref,prefix=pr-,event=pr
-            type=match,pattern=v\d+\.\d+\-\d+
-            type=match,pattern=v\d+\.\d+
-            type=match,pattern=v\d+
+            type=ref,event=tag
+            type=match,pattern=^v([0-9]+\.[0-9]+\.[0-9]+)\-[0-9]+$,group=1
+            type=match,pattern=^v([0-9]+\.[0-9]+)\.[0-9]+\-[0-9]+$,group=1
+            type=match,pattern=^v([0-9]+)\.[0-9]+\.[0-9]+\-[0-9]+$,group=1
             type=sha,prefix=sha-,format=short
             type=raw,enable={{ is_default_branch }},value=latest
             type=raw,enable={{ is_default_branch }},value={{ date 'YYYY-MM-DD' }}
@@ -177,6 +177,29 @@ jobs:
         run: |
           cosign sign --yes ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
 
+      - name: Save container image
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          docker save \
+            -o offline-multi-target-devenv-linux+host-amd64+guest-amd64.tar \
+            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
+          docker save \
+            -o offline-multi-target-devenv-linux+host-amd64+guest-arm64.tar \
+            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
+          docker save \
+            -o offline-multi-target-devenv-linux+host-amd64+guest-riscv64.tar \
+            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
+
+      # https://github.com/actions/upload-artifact/tags
+      - name: Upload container image artifacts
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v7
+        with:
+          name: container-images-amd64
+          path: offline-multi-target-devenv-linux+host-amd64+guest-*.tar
+          if-no-files-found: error
+          retention-days: 1
+
   release:
 
     name: Create GitHub Release
@@ -185,26 +208,55 @@ jobs:
     permissions:
       contents: write
 
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/')
 
     needs:
       - build-amd64
 
     steps:
 
-      # Validate version tags before building.
       - name: Validate semantic version tag
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          if [[ ! "${{ github.ref_name }}" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,2}(-[0-9]+)?$ ]]; then
+          if [[ ! "${{ github.ref_name }}" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}\-(?:(?:alpha|beta|rc)\.)?(0|[1-9][0-9]*)$ ]]; then
             echo "::error::Invalid release tag: ${{ github.ref_name }}"
             exit 1
           fi
+
+      - name: Generate release name
+        id: generate-name
+        env:
+          GIT_REF: ${{ github.ref_name }}
+        run: |
+          echo "RELEASE_NAME=Release ${GIT_REF#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Normalize environment variables
+        id: normalize-variables
+        env:
+          IMAGE_REGISTRY: ${{ env.IMAGE_REGISTRY }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+        run: |
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "$GITHUB_OUTPUT"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "$GITHUB_OUTPUT"
+
+      # https://github.com/actions/download-artifact/tags
+      - name: Download container image artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: container-images-*
+          path: dist
+          merge-multiple: true
 
       # https://github.com/softprops/action-gh-release/tags
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: ${{ steps.release-name.outputs.RELEASE_NAME }}
+          prerelease:  ${{  contains(github.ref_name, '-alpha.') ||  contains(github.ref_name, '-beta.') ||  contains(github.ref_name, '-rc.') }}
+          make_latest: ${{ !contains(github.ref_name, '-alpha.') && !contains(github.ref_name, '-beta.') && !contains(github.ref_name, '-rc.') }}
           generate_release_notes: true
-          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/offline-multi-target-devenv-linux+host-amd64+guest-amd64.tar
+            dist/offline-multi-target-devenv-linux+host-amd64+guest-arm64.tar
+            dist/offline-multi-target-devenv-linux+host-amd64+guest-riscv64.tar
