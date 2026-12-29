@@ -34,7 +34,7 @@ RUN set -eux \
         apt-get install --no-install-recommends --yes \
             g++-aarch64-linux-gnu \
             gcc-aarch64-linux-gnu; \
-    fi; \
+    fi \
  && rm -rf /var/lib/apt/lists/*
 
 CMD ["uname", "-m"]
