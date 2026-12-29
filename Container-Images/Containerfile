@@ -16,12 +16,25 @@
 
 FROM docker.io/library/ubuntu:26.04
 
+ARG TARGETARCH
+
 LABEL maintainer="by-EAjks.Com <Contact@by-EAjks.Com>"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update \
+RUN set -eux; \
+ && apt-get update \
  && apt-get upgrade --yes \
- && apt-get autoremove --purge --yes
+ && apt-get autoremove --purge --yes \
+ && if [ "$TARGETARCH" = "arm64" ]; then \
+        apt-get install -y --no-install-recommends \
+            g++ \
+            gcc; \
+    else
+        apt-get install -y --no-install-recommends \
+            g++-aarch64-linux-gnu \
+            gcc-aarch64-linux-gnu; \
+    fi; \
+    rm -rf /var/lib/apt/lists/*
 
 CMD ["uname", "-m"]
