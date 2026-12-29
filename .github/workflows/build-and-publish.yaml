@@ -253,7 +253,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          name: ${{ steps.release-name.outputs.RELEASE_NAME }}
+          name: ${{ steps.generate-name.outputs.RELEASE_NAME }}
           prerelease:  ${{  contains(github.ref_name, '-alpha.') ||  contains(github.ref_name, '-beta.') ||  contains(github.ref_name, '-rc.') }}
           make_latest: ${{ !contains(github.ref_name, '-alpha.') && !contains(github.ref_name, '-beta.') && !contains(github.ref_name, '-rc.') }}
           generate_release_notes: true
