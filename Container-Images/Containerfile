@@ -22,7 +22,7 @@ LABEL maintainer="by-EAjks.Com <Contact@by-EAjks.Com>"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN set -eux; \
+RUN set -eux \
  && apt-get update \
  && apt-get upgrade --yes \
  && apt-get autoremove --purge --yes \
