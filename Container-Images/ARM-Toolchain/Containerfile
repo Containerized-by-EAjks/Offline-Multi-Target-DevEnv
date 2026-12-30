@@ -14,12 +14,15 @@
 #   You should have received a copy of the GNU General Public License
 #   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+ARG PREFIX="/opt/toolchains/aarch64-linux-gnu/binutils-2.47"
+
 FROM docker.io/library/debian:trixie-slim AS compiler-bootstrap
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 ENV TZ=UTC
-
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN set -eux \
@@ -32,6 +35,9 @@ RUN set -eux \
         libzstd-dev \
         pkg-config \
         zlib1g-dev \
+        bison \
+        flex \
+        texinfo \
  && rm -rf /var/lib/apt/lists/*
 
 # ------------------------------------------------------------------------------
@@ -40,21 +46,30 @@ FROM compiler-bootstrap AS binutils-builder
 
 ARG TARGETARCH="amd64"
 ARG BINUTILS_VERSION="2.47"
+ARG PREFIX="/opt/toolchains/aarch64-linux-gnu/binutils-2.47"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
+ENV TZ=UTC
+ENV DEBIAN_FRONTEND=noninteractive
 
 COPY ./Resources/Sources/binutils-${BINUTILS_VERSION}.tar.xz /usr/local/src/
 
-RUN set -eux \
- && uname -m \
- && TXZDIR="/usr/local/src" \
- && SRCDIR="${TXZDIR}/binutils-${BINUTILS_VERSION}" \
- && TMPDIR="$(mktemp --directory)" \
+RUN --mount=type=bind,source=Resources/Sources,target=/mnt/src,readonly \
+ set -euo pipefail \
+ && SRCDIR="$(mktemp --directory)" \
+ && OBJDIR="$(mktemp --directory)" \
  && PREFIX="/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
  && tar \
-        --directory="${TXZDIR}" \
+        --directory="${SRCDIR}" \
         --extract \
-        --file "${TXZDIR}/binutils-${BINUTILS_VERSION}.tar.xz" \
+        --file "/mnt/src/binutils-${BINUTILS_VERSION}.tar.xz" \
         --xz \
- && (cd "${TMPDIR}" \
+        --strip-components=1 \
+ && ( \
+        cd "${OBJDIR}" \
      && if [[ "$TARGETARCH" = "arm64" ]]; then \
             "${SRCDIR}/configure" \
                 --prefix="${PREFIX}" \
@@ -88,10 +103,10 @@ RUN set -eux \
                 --disable-werror; \
         fi \
      && make -j"$(nproc)" \
-     && make install \
+     && make install-strip \
     ) \
  && rm -rf "${SRCDIR}" \
- && rm -rf "${TMPDIR}"
+ && rm -rf "${OBJDIR}"
 
 # ------------------------------------------------------------------------------
 
@@ -106,19 +121,17 @@ LABEL maintainer="by-EAjks.Com <Contact@by-EAjks.Com>"
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 ENV TZ=UTC
-
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN set -eux \
+RUN set -euo pipefail \
  && apt-get update  --yes \
- && apt-get upgrade --yes \
  && apt-get install --yes --no-install-recommends \
         libzstd1 \
         zlib1g \
- && apt-get autoremove --purge \
+ && apt-get autoremove --yes --purge \
  && rm -rf /var/lib/apt/lists/*
 
-copy --from=binutils-builder "${PREFIX}" "${PREFIX}"
+COPY --from=binutils-builder "${PREFIX}" "${PREFIX}"
 
 ENV PATH=${PREFIX}/bin:${PATH}
 
