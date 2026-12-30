@@ -19,7 +19,7 @@ ARG BINUTILS_VERSION="2.47"
 
 # ------------------------------------------------------------------------------
 
-FROM docker.io/library/debian:trixie-slim AS compiler-bootstrap
+FROM docker.io/library/debian:trixie-slim AS prerequisites
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
@@ -47,17 +47,8 @@ RUN set -euox pipefail \
  && rm -rf /var/lib/apt/lists/*
 
 # ------------------------------------------------------------------------------
-# Optional sysroot staging hook for cross-linked builds:
-# Replace with a COPY --from=sysroot-aarch64 / /opt/sysroots/aarch64-linux-gnu
-# when target headers/libc are staged in an earlier stage.
 
-FROM compiler-bootstrap AS sysroot-stage
-
-RUN mkdir -p /opt/sysroots/aarch64-linux-gnu
-
-# ------------------------------------------------------------------------------
-
-FROM compiler-bootstrap AS binutils-builder
+FROM prerequisites AS build-arm64
 
 ARG TARGETARCH
 ARG BINUTILS_VERSION
@@ -65,7 +56,6 @@ ARG BINUTILS_VERSION
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 RUN --mount=type=bind,source=./Resources/Sources,target=/mnt/src,readonly \
-    --mount=type=bind,from=sysroot-stage,source=/opt/sysroots,target=/opt/sysroots,readonly \
     set -euox pipefail \
  && SRCDIR="$(mktemp --directory)" \
  && tar \
@@ -78,7 +68,7 @@ RUN --mount=type=bind,source=./Resources/Sources,target=/mnt/src,readonly \
  && ( \
         cd "${OBJDIR}" \
      && "${SRCDIR}/configure" \
-            --prefix="/opt/toolchains/aarch64-none-elf/binutils-${BINUTILS_VERSION}" \
+            --prefix="/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}" \
             --build="$(gcc -dumpmachine)" \
             --host="$(gcc -dumpmachine)" \
             --target="aarch64-none-elf" \
@@ -101,7 +91,7 @@ RUN --mount=type=bind,source=./Resources/Sources,target=/mnt/src,readonly \
         cd "${OBJDIR}" \
      && if [[ "$TARGETARCH" = "arm64" ]]; then \
             "${SRCDIR}/configure" \
-                --prefix="/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
+                --prefix="/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
                 --build="$(gcc -dumpmachine)" \
                 --host="$(gcc -dumpmachine)" \
                 --target="aarch64-linux-gnu" \
@@ -115,8 +105,9 @@ RUN --mount=type=bind,source=./Resources/Sources,target=/mnt/src,readonly \
                 --with-zstd \
                 --disable-werror; \
         else \
+            mkdir -p /opt/sysroots/aarch64-linux-gnu; \
             "${SRCDIR}/configure" \
-                --prefix="/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
+                --prefix="/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
                 --build="$(gcc -dumpmachine)" \
                 --host="$(gcc -dumpmachine)" \
                 --target="aarch64-linux-gnu" \
@@ -139,7 +130,7 @@ RUN --mount=type=bind,source=./Resources/Sources,target=/mnt/src,readonly \
 
 # ------------------------------------------------------------------------------
 
-FROM docker.io/library/debian:trixie-slim AS runtime
+FROM docker.io/library/debian:trixie-slim AS deploy
 
 ARG BINUTILS_VERSION
 
@@ -164,16 +155,17 @@ RUN set -euox pipefail \
         --yes \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=binutils-builder \
-     "/opt/toolchains/aarch64-none-elf/binutils-${BINUTILS_VERSION}" \
-     "/opt/toolchains/aarch64-none-elf/binutils-${BINUTILS_VERSION}"
+COPY --from=build-arm64 \
+     "/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}" \
+     "/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}"
 
-COPY --from=binutils-builder \
-     "/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
-     "/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}"
+ENV PATH="/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}/bin:${PATH}"
 
-ENV PATH="/opt/toolchains/aarch64-none-elf/binutils-${BINUTILS_VERSION}/bin:${PATH}" \
-    PATH="/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}/bin:${PATH}"
+COPY --from=build-arm64 \
+     "/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
+     "/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}"
+
+ENV PATH="/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}/bin:${PATH}"
 
 RUN set -euox pipefail \
  && aarch64-none-elf-ld  --version | head -n 1 \
