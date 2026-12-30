@@ -74,7 +74,7 @@ jobs:
       - name: Checkout Git repository
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       # https://github.com/docker/setup-qemu-action/tags
       - name: Set up QEMU emulation
@@ -127,7 +127,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: ./Container-Images/Containerfile
+          file: ./Container-Images/ARM-Toolchain/Containerfile
           platforms: linux/amd64,linux/arm64,linux/riscv64
           tags: ${{ steps.extract-metadata.outputs.tags }}
           labels: ${{ steps.extract-metadata.outputs.labels }}
@@ -180,17 +180,15 @@ jobs:
       - name: Save container image
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          docker pull \
-            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
-          docker save \
-            -o offline-multi-target-devenv-linux+host-amd64+guest-amd64.tar \
-            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
-          docker save \
-            -o offline-multi-target-devenv-linux+host-amd64+guest-arm64.tar \
-            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
-          docker save \
-            -o offline-multi-target-devenv-linux+host-amd64+guest-riscv64.tar \
-            ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
+          for ARCHITECTURE in amd64 arm64 riscv64; do
+            docker pull \
+              --platform linux/$ARCHITECTURE \
+              ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
+            docker save \
+              --platform linux/$ARCHITECTURE \
+              --output offline-multi-target-devenv-linux+host-$ARCHITECTURE+target-arm64.tar \
+              ${{ steps.normalize-variables.outputs.IMAGE_REGISTRY }}/${{ steps.normalize-variables.outputs.IMAGE_NAME }}:${{ github.ref_name }}
+          done
 
       # https://github.com/actions/upload-artifact/tags
       - name: Upload container image artifacts

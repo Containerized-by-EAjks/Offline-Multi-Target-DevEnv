@@ -1,0 +1,172 @@
+#   Offline Multi-Target Development Environment
+#   Copyright (c) 2026 Andrea and Eric DELAGE <Contact@by-EAjks.Com>
+#
+#   This program is free software: you can redistribute it and/or modify
+#   it under the terms of the GNU General Public License as published by
+#   the Free Software Foundation, either version 3 of the License, or
+#   (at your option) any later version.
+#
+#   This program is distributed in the hope that it will be useful,
+#   but WITHOUT ANY WARRANTY; without even the implied warranty of
+#   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#   GNU General Public License for more details.
+#
+#   You should have received a copy of the GNU General Public License
+#   along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+ARG TARGETARCH="amd64"
+ARG BINUTILS_VERSION="2.47"
+
+# ------------------------------------------------------------------------------
+
+FROM docker.io/library/debian:trixie-slim AS prerequisites
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC \
+    DEBIAN_FRONTEND=noninteractive
+
+RUN set -euox pipefail \
+ && uname -m \
+ && apt-get update \
+ && apt-get install \
+        --no-install-recommends \
+        --yes \
+        bison \
+        build-essential \
+        flex \
+        libzstd-dev \
+        pkg-config \
+        texinfo \
+        zlib1g-dev \
+ && apt-get autoremove \
+        --purge \
+        --yes \
+ && rm -rf /var/lib/apt/lists/*
+
+# ------------------------------------------------------------------------------
+
+FROM prerequisites AS build-arm64
+
+ARG TARGETARCH
+ARG BINUTILS_VERSION
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+RUN --mount=type=bind,source=./Resources/Sources,target=/mnt/src,readonly \
+    set -euox pipefail \
+ && SRCDIR="$(mktemp --directory)" \
+ && tar \
+        --directory="${SRCDIR}" \
+        --extract \
+        --file "/mnt/src/binutils-${BINUTILS_VERSION}.tar.xz" \
+        --xz \
+        --strip-components=1 \
+ && OBJDIR="$(mktemp --directory)" \
+ && ( \
+        cd "${OBJDIR}" \
+     && "${SRCDIR}/configure" \
+            --prefix="/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}" \
+            --build="$(gcc -dumpmachine)" \
+            --host="$(gcc -dumpmachine)" \
+            --target="aarch64-none-elf" \
+            --enable-ld=default \
+            --enable-plugins \
+            --enable-deterministic-archives \
+            --enable-year2038 \
+            --enable-compressed-debug-sections=all \
+            --enable-default-compressed-debug-sections-algorithm=zstd \
+            --with-system-zlib \
+            --with-zstd \
+            --disable-gprofng \
+            --disable-werror \
+     && make -j"$(nproc)" \
+     && make install-strip \
+    ) \
+ && rm -rf "${OBJDIR}" \
+ && OBJDIR="$(mktemp --directory)" \
+ && ( \
+        cd "${OBJDIR}" \
+     && if [[ "$TARGETARCH" = "arm64" ]]; then \
+            "${SRCDIR}/configure" \
+                --prefix="/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
+                --build="$(gcc -dumpmachine)" \
+                --host="$(gcc -dumpmachine)" \
+                --target="aarch64-linux-gnu" \
+                --enable-ld=default \
+                --enable-plugins \
+                --enable-deterministic-archives \
+                --enable-year2038 \
+                --enable-compressed-debug-sections=all \
+                --enable-default-compressed-debug-sections-algorithm=zstd \
+                --with-system-zlib \
+                --with-zstd \
+                --disable-werror; \
+        else \
+            mkdir -p /opt/sysroots/aarch64-linux-gnu; \
+            "${SRCDIR}/configure" \
+                --prefix="/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
+                --build="$(gcc -dumpmachine)" \
+                --host="$(gcc -dumpmachine)" \
+                --target="aarch64-linux-gnu" \
+                --with-sysroot="/opt/sysroots/aarch64-linux-gnu" \
+                --enable-ld=default \
+                --enable-plugins \
+                --enable-deterministic-archives \
+                --enable-year2038 \
+                --enable-compressed-debug-sections=all \
+                --with-system-zlib \
+                --with-zstd \
+                --disable-gprofng \
+                --disable-werror; \
+        fi \
+     && make -j"$(nproc)" \
+     && make install-strip \
+    ) \
+ && rm -rf "${OBJDIR}" \
+ && rm -rf "${SRCDIR}"
+
+# ------------------------------------------------------------------------------
+
+FROM docker.io/library/debian:trixie-slim AS deploy
+
+ARG BINUTILS_VERSION
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+LABEL maintainer="by-EAjks.Com <Contact@by-EAjks.Com>"
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC \
+    DEBIAN_FRONTEND=noninteractive
+
+RUN set -euox pipefail \
+ && apt-get update \
+ && apt-get install \
+        --no-install-recommends \
+        --yes \
+        libzstd1 \
+        zlib1g \
+ && apt-get autoremove \
+        --purge \
+        --yes \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build-arm64 \
+     "/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}" \
+     "/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}"
+
+ENV PATH="/opt/toolchains/arm64/aarch64-none-elf/binutils-${BINUTILS_VERSION}/bin:${PATH}"
+
+COPY --from=build-arm64 \
+     "/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
+     "/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}"
+
+ENV PATH="/opt/toolchains/arm64/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}/bin:${PATH}"
+
+RUN set -euox pipefail \
+ && aarch64-none-elf-ld  --version | head -n 1 \
+ && aarch64-linux-gnu-ld --version | head -n 1
