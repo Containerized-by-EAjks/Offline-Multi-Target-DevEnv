@@ -171,7 +171,8 @@ COPY --from=binutils-builder \
      "/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
      "/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}"
 
-ENV PATH=${PREFIX}/bin:${PATH}
+ENV PATH="/opt/toolchains/aarch64-none-elf/binutils-${BINUTILS_VERSION}/bin:${PATH}" \
+    PATH="/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}/bin:${PATH}"
 
 RUN set -euox pipefail \
  && aarch64-none-elf-ld  --version | head -n 1 \
