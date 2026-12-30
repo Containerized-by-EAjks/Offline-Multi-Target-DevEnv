@@ -1,0 +1,126 @@
+#   Offline Multi-Target Development Environment
+#   Copyright (c) 2026 Andrea and Eric DELAGE <Contact@by-EAjks.Com>
+#
+#   This program is free software: you can redistribute it and/or modify
+#   it under the terms of the GNU General Public License as published by
+#   the Free Software Foundation, either version 3 of the License, or
+#   (at your option) any later version.
+#
+#   This program is distributed in the hope that it will be useful,
+#   but WITHOUT ANY WARRANTY; without even the implied warranty of
+#   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#   GNU General Public License for more details.
+#
+#   You should have received a copy of the GNU General Public License
+#   along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+FROM docker.io/library/debian:trixie-slim AS compiler-bootstrap
+
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
+ENV TZ=UTC
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux \
+ && uname -m \
+ && apt-get update \
+ && apt-get install --yes --no-install-recommends \
+        ca-certificates \
+        curl \
+        build-essential \
+        libzstd-dev \
+        pkg-config \
+        zlib1g-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+# ------------------------------------------------------------------------------
+
+FROM compiler-bootstrap AS binutils-builder
+
+ARG TARGETARCH="amd64"
+ARG BINUTILS_VERSION="2.47"
+
+COPY ./Resources/Sources/binutils-${BINUTILS_VERSION}.tar.xz /usr/local/src/
+
+RUN set -eux \
+ && uname -m \
+ && TXZDIR="/usr/local/src" \
+ && SRCDIR="${TXZDIR}/binutils-${BINUTILS_VERSION}" \
+ && TMPDIR="$(mktemp --directory)" \
+ && PREFIX="/opt/toolchains/aarch64-linux-gnu/binutils-${BINUTILS_VERSION}" \
+ && tar \
+        --directory="${TXZDIR}" \
+        --extract \
+        --file "${TXZDIR}/binutils-${BINUTILS_VERSION}.tar.xz" \
+        --xz \
+ && (cd "${TMPDIR}" \
+     && if [[ "$TARGETARCH" = "arm64" ]]; then \
+            "${SRCDIR}/configure" \
+                --prefix="${PREFIX}" \
+                --build="$(gcc -dumpmachine)" \
+                --host="$(gcc -dumpmachine)" \
+                --target="aarch64-linux-gnu" \
+                --enable-ld=default \
+                --enable-plugins \
+                --enable-deterministic-archives \
+                --enable-year2038 \
+                --enable-compressed-debug-sections=all \
+                --enable-default-compressed-debug-sections-algorithm=zstd \
+                --with-system-zlib \
+                --with-zstd \
+                --disable-werror; \
+        else \
+            "${SRCDIR}/configure" \
+                --prefix="${PREFIX}" \
+                --build="$(gcc -dumpmachine)" \
+                --host="$(gcc -dumpmachine)" \
+                --target="aarch64-linux-gnu" \
+                --with-sysroot="/opt/sysroots/aarch64-linux-gnu" \
+                --enable-ld=default \
+                --enable-plugins \
+                --enable-deterministic-archives \
+                --enable-year2038 \
+                --enable-compressed-debug-sections=all \
+                --with-system-zlib \
+                --with-zstd \
+                --disable-gprofng \
+                --disable-werror; \
+        fi \
+     && make -j"$(nproc)" \
+     && make install \
+    ) \
+ && rm -rf "${SRCDIR}" \
+ && rm -rf "${TMPDIR}"
+
+# ------------------------------------------------------------------------------
+
+FROM docker.io/library/debian:trixie-slim AS runtime
+
+ARG PREFIX="/opt/toolchains/aarch64-linux-gnu/binutils-2.47"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+LABEL maintainer="by-EAjks.Com <Contact@by-EAjks.Com>"
+
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
+ENV TZ=UTC
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux \
+ && apt-get update  --yes \
+ && apt-get upgrade --yes \
+ && apt-get install --yes --no-install-recommends \
+        libzstd1 \
+        zlib1g \
+ && apt-get autoremove --purge \
+ && rm -rf /var/lib/apt/lists/*
+
+copy --from=binutils-builder "${PREFIX}" "${PREFIX}"
+
+ENV PATH=${PREFIX}/bin:${PATH}
+
+RUN set -eux \
+ && aarch64-linux-gnu-ld --version | head -n 1
