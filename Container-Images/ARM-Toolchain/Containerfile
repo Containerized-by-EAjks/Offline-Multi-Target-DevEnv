@@ -140,6 +140,8 @@ RUN --mount=type=bind,source=Resources/Sources,target=/mnt/src,readonly \
 
 FROM docker.io/library/debian:trixie-slim AS runtime
 
+ARG BINUTILS_VERSION
+
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 LABEL maintainer="by-EAjks.Com <Contact@by-EAjks.Com>"
